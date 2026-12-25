@@ -62,7 +62,7 @@ func (in *clientInput) UnmarshalJSON(data []byte) error {
 
 func (in *clientInput) setDefaults() {
 	in.Name = strings.TrimSpace(in.Name)
-	in.Email = strings.TrimSpace(in.Email)
+	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Role = strings.TrimSpace(in.Role)
 	in.Status = strings.TrimSpace(in.Status)
 

@@ -55,6 +55,8 @@ types are rejected with `415 Unsupported Media Type`.
 Unmatched routes return `404 Not Found`, and disallowed methods return
 `405 Method Not Allowed`, using the same JSON error shape; `405` responses include
 an `Allow` header.
+The `/clients/bulk` path is reserved for `POST`; other methods return `405`
+with `Allow: POST`.
 
 ## Request IDs, logging, and recovery
 
@@ -95,7 +97,8 @@ are optional:
 - `registered` defaults to the current Unix timestamp in milliseconds
 
 Responses always include all six fields. During requests, `name` and `email`
-are required.
+are required. Email addresses are trimmed, stored in lowercase, and compared
+case-insensitively for uniqueness.
 
 ## Examples
 
@@ -273,7 +276,7 @@ status if any POST fails.
 ## Bulk import client program
 
 `cmd/bulkimport` sends arrays of clients to `POST /clients/bulk`. The service
-and the email uniqueness migration must already be running/applied.
+must be running and the email migrations must already be applied.
 
 For this program:
 
@@ -348,8 +351,8 @@ HTTP error mapping lives in `http_errors.go`.
 
 ## Bulk upsert
 
-`POST /clients/bulk` creates or updates clients atomically by email. The
-endpoint requires the unique email constraint added by the migration.
+`POST /clients/bulk` creates or updates clients atomically by normalized email.
+The endpoint requires the email uniqueness constraints added by the migrations.
 
 Apply migrations before using it:
 
@@ -357,13 +360,18 @@ Apply migrations before using it:
 make migrate
 ```
 
-The migration:
+The migrations:
 
-- Removes exact duplicate email rows, keeping the lowest `id`.
-- Adds `clients_email_key UNIQUE (email)`.
-- Is safe to rerun because it checks whether the constraint already exists.
+- Remove duplicate email rows, including rows that differ only by case, keeping
+  the lowest `id`.
+- Add `clients_email_key UNIQUE (email)`.
+- Normalize remaining addresses to lowercase and add
+  `clients_email_lowercase_check CHECK (email = lower(email))`.
+- Acquire an `ACCESS EXCLUSIVE` table lock while cleaning and adding constraints,
+  so stop the service or pause writers while migrating.
+- Are safe to rerun because they check whether the constraints already exist.
 
-In this project's current database, the migration removed six duplicate
+In this project's current database, the first migration removed six duplicate
 `jane@example.com` rows and retained the lowest-ID row.
 
 ### Request
@@ -392,22 +400,24 @@ curl -sS -X POST http://127.0.0.1:8080/clients/bulk \
 ```
 
 The `clients` array must contain between 1 and 100 items. The existing 1 MB
-request-body limit also applies. Emails must be unique within a request.
+request-body limit also applies. Emails are trimmed and lowercased, must be
+unique within a request, and match existing rows case-insensitively.
 
 ### Upsert semantics
 
-- Insert a new row when the email does not exist.
+- Insert a new row when the normalized email does not exist.
 - On an email conflict, update `name`, `role`, `status`, and `registered`.
 - Preserve the existing `id` and `email`.
 - Use one transaction and `pgx.Batch`; any database failure rolls back the
   entire request.
 - Retry the transaction up to three times with short exponential backoff when
   PostgreSQL reports a serialization failure (`40001`) or deadlock (`40P01`).
-- Reject duplicate emails inside the same request with `400 Bad Request`.
+- Reject duplicate emails inside the same request as duplicate after
+  normalization with `400 Bad Request`.
 - Return `409 Conflict` if a foreign-key constraint is violated.
 
-`POST /clients` remains insert-only. It returns `409 Conflict` when the email
-already exists.
+`POST /clients` remains insert-only. It returns `409 Conflict` when the
+normalized email already exists.
 
 ### Response
 

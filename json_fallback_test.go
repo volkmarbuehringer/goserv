@@ -39,3 +39,25 @@ func TestJSONFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestBulkPathOnlyAllowsPost(t *testing.T) {
+	app := newHandlerTestApp(&fakeClientStore{})
+
+	for _, method := range []string{
+		http.MethodGet,
+		http.MethodHead,
+		http.MethodPut,
+		http.MethodDelete,
+		http.MethodPatch,
+		http.MethodOptions,
+	} {
+		t.Run(method, func(t *testing.T) {
+			rec := serveHandlerRequest(t, app, method, "/clients/bulk", "", "")
+
+			requireRecorderError(t, rec, http.StatusMethodNotAllowed, "method not allowed")
+			if got := rec.Header().Get("Allow"); got != http.MethodPost {
+				t.Errorf("Allow = %q, want %q", got, http.MethodPost)
+			}
+		})
+	}
+}

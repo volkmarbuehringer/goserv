@@ -48,7 +48,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 	mux.HandleFunc("GET /clients", a.handleListClients)
 	mux.HandleFunc("POST /clients", a.handleCreateClient)
-	mux.HandleFunc("POST /clients/bulk", a.handleBulkUpsertClients)
+	mux.HandleFunc("POST "+bulkClientsPath, a.handleBulkUpsertClients)
 	mux.HandleFunc("GET /clients/{id}", a.handleGetClient)
 	mux.HandleFunc("PUT /clients/{id}", a.handleUpdateClient)
 	mux.HandleFunc("DELETE /clients/{id}", a.handleDeleteClient)
@@ -56,9 +56,24 @@ func (a *App) routes() http.Handler {
 	// Order matters: the request ID must be in the context before logging runs,
 	// and recovery must sit inside logging so the request log records the 500.
 	handler := withJSONFallback(mux)
+	handler = withBulkRouteGuard(handler)
 	handler = a.withPanicRecovery(handler)
 	handler = a.withRequestLogging(handler)
 	return withRequestID(handler)
+}
+
+// withBulkRouteGuard reserves the exact bulk path before the mux can route
+// non-POST methods to the /clients/{id} wildcard handlers.
+func withBulkRouteGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == bulkClientsPath && r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {

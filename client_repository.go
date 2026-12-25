@@ -274,6 +274,8 @@ func mapPostgresError(err error) error {
 			return ErrDuplicateClient
 		case pgErr.Code == "23503": // foreign_key_violation
 			return ErrClientForeignKey
+		case pgErr.Code == "23514": // check_violation
+			return ErrClientInvalidData
 		case strings.HasPrefix(pgErr.Code, "22"): // data_exception
 			return ErrClientInvalidData
 		}

@@ -37,6 +37,11 @@ func TestMapPostgresError(t *testing.T) {
 			err:  &pgconn.PgError{Code: "22021", Message: "invalid byte sequence for encoding UTF8: 0x00"},
 			want: ErrClientInvalidData,
 		},
+		{
+			name: "check violation",
+			err:  &pgconn.PgError{Code: "23514", Message: "new row for relation \"clients\" violates check constraint"},
+			want: ErrClientInvalidData,
+		},
 	}
 
 	for _, tt := range tests {

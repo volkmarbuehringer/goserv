@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	bulkClientsPath    = "/clients/bulk"
 	maxBulkClients     = 100
 	bulkRequestTimeout = 20 * time.Second
 )

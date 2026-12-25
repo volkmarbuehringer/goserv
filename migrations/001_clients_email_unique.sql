@@ -3,6 +3,10 @@
 -- need to be repointed. Review this policy before applying in another database.
 BEGIN;
 
+-- Block writers until the cleanup and constraint change commit so a
+-- concurrent insert cannot reintroduce duplicates after the DELETE.
+LOCK TABLE public.clients IN ACCESS EXCLUSIVE MODE;
+
 WITH ranked AS (
     SELECT
         id,

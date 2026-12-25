@@ -101,4 +101,18 @@ func TestPrepareBulkClients(t *testing.T) {
 			t.Errorf("error = %q, want duplicate email error", err)
 		}
 	})
+
+	t.Run("case variants of duplicate emails are rejected", func(t *testing.T) {
+		inputs := []clientInput{
+			{Name: "First", Email: "Duplicate@Example.com"},
+			{Name: "Second", Email: "duplicate@example.com"},
+		}
+		_, err := prepareBulkClients(inputs)
+		if err == nil {
+			t.Fatal("prepareBulkClients() error = nil, want error")
+		}
+		if !strings.Contains(err.Error(), "duplicates email") {
+			t.Errorf("error = %q, want duplicate email error", err)
+		}
+	})
 }

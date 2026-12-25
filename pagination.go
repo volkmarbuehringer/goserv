@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -30,7 +32,9 @@ func parsePagination(r *http.Request) (page, pageSize int) {
 
 	pageSize = defaultPageSize
 	if raw := query.Get("page_size"); raw != "" {
-		if value, err := strconv.Atoi(raw); err == nil {
+		value, err := strconv.Atoi(raw)
+		switch {
+		case err == nil:
 			switch {
 			case value < 1:
 				pageSize = 1
@@ -38,6 +42,14 @@ func parsePagination(r *http.Request) (page, pageSize int) {
 				pageSize = maxPageSize
 			default:
 				pageSize = value
+			}
+		case errors.Is(err, strconv.ErrRange):
+			// A numeric value outside the platform int range still has a
+			// direction. Clamp it like any other out-of-range numeric value.
+			if strings.HasPrefix(raw, "-") {
+				pageSize = 1
+			} else {
+				pageSize = maxPageSize
 			}
 		}
 	}

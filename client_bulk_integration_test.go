@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,20 +31,30 @@ func TestBulkUpsertIntegration(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	var hasUniqueConstraint bool
+	var hasUniqueConstraint, hasLowercaseCheck bool
 	err = pool.QueryRow(ctx, `
-SELECT EXISTS (
-SELECT 1
-FROM pg_constraint
-WHERE conrelid = 'public.clients'::regclass
-  AND conname = 'clients_email_key'
-)
-`).Scan(&hasUniqueConstraint)
+SELECT
+    EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.clients'::regclass
+          AND conname = 'clients_email_key'
+    ),
+    EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.clients'::regclass
+          AND conname = 'clients_email_lowercase_check'
+    )
+`).Scan(&hasUniqueConstraint, &hasLowercaseCheck)
 	if err != nil {
-		t.Fatalf("check unique email constraint: %v", err)
+		t.Fatalf("check email constraints: %v", err)
 	}
 	if !hasUniqueConstraint {
 		t.Fatal("clients_email_key is missing; run `make migrate` first")
+	}
+	if !hasLowercaseCheck {
+		t.Fatal("clients_email_lowercase_check is missing; run `make migrate` first")
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -174,6 +185,45 @@ WHERE email = $1
 		}
 	})
 
+	t.Run("bulk upsert matches emails case-insensitively", func(t *testing.T) {
+		request := bulkUpsertRequest{
+			Clients: []clientInput{
+				{
+					Name:       "Bulk Alpha Case Variant",
+					Email:      strings.ToUpper(emailAlpha),
+					Role:       "Editor",
+					Status:     "Active",
+					Registered: 102,
+				},
+			},
+		}
+
+		resp, body := doJSONRequest(t, client, http.MethodPost, server.URL+"/clients/bulk", request)
+		requireStatus(t, resp, http.StatusOK, body)
+
+		var updated bulkUpsertResponse
+		if err := json.Unmarshal(body, &updated); err != nil {
+			t.Fatalf("decode bulk upsert response: %v", err)
+		}
+		if updated.Upserted != 1 || len(updated.Clients) != 1 {
+			t.Fatalf("upserted = %d, clients = %d, want 1 and 1", updated.Upserted, len(updated.Clients))
+		}
+		if updated.Clients[0].ID != created.Clients[0].ID {
+			t.Errorf(
+				"case-variant upsert changed id from %d to %d",
+				created.Clients[0].ID,
+				updated.Clients[0].ID,
+			)
+		}
+		if updated.Clients[0].Email != emailAlpha {
+			t.Errorf("upserted email = %q, want %q", updated.Clients[0].Email, emailAlpha)
+		}
+
+		if count := countClientsByEmails(t, pool, emailAlpha); count != 1 {
+			t.Errorf("database contains %d case-normalized clients, want 1", count)
+		}
+	})
+
 	t.Run("single create still rejects duplicate email", func(t *testing.T) {
 		resp, body := doJSONRequest(t, client, http.MethodPost, server.URL+"/clients", clientInput{
 			Name:       "Duplicate",
@@ -189,13 +239,21 @@ WHERE email = $1
 		duplicateEmail := emailDuplicate
 		request := bulkUpsertRequest{
 			Clients: []clientInput{
-				{Name: "First", Email: duplicateEmail},
-				{Name: "Second", Email: duplicateEmail},
+				{Name: "First", Email: duplicateEmail, Registered: 102},
+				{Name: "Second", Email: duplicateEmail, Registered: 102},
 			},
 		}
 
 		resp, body := doJSONRequest(t, client, http.MethodPost, server.URL+"/clients/bulk", request)
 		requireStatus(t, resp, http.StatusBadRequest, body)
+
+		var apiErr errorResponse
+		if err := json.Unmarshal(body, &apiErr); err != nil {
+			t.Fatalf("decode duplicate bulk response: %v", err)
+		}
+		if apiErr.Error != "clients[1] duplicates email from clients[0]" {
+			t.Errorf("error = %q, want duplicate-email validation error", apiErr.Error)
+		}
 
 		count := countClientsByEmails(t, pool, duplicateEmail)
 		if count != 0 {

@@ -21,7 +21,7 @@ import (
 func TestClientInputSetDefaults(t *testing.T) {
 	before := time.Now().UnixMilli()
 
-	input := clientInput{Name: "  Jane Doe  ", Email: "  jane@example.com  "}
+	input := clientInput{Name: "  Jane Doe  ", Email: "  Jane@Example.COM  "}
 	input.setDefaults()
 
 	after := time.Now().UnixMilli()
@@ -314,6 +314,44 @@ func TestClientsAPIIntegration(t *testing.T) {
 		wantLocation := fmt.Sprintf("/clients/%d", created.ID)
 		if got := resp.Header.Get("Location"); got != wantLocation {
 			t.Errorf("Location = %q, want %q", got, wantLocation)
+		}
+	})
+
+	t.Run("email is normalized and duplicates are case-insensitive", func(t *testing.T) {
+		mixedEmail := fmt.Sprintf("GoservCase-%d@Example.Invalid", time.Now().UnixNano())
+		canonicalEmail := strings.ToLower(mixedEmail)
+		t.Cleanup(func() {
+			cleanupTestClientsByEmails(t, pool, canonicalEmail, mixedEmail)
+		})
+
+		resp, body := doJSONRequest(t, client, http.MethodPost, server.URL+"/clients", clientInput{
+			Name:       "Case Test Client",
+			Email:      mixedEmail,
+			Role:       "Viewer",
+			Status:     "Active",
+			Registered: time.Now().UnixMilli(),
+		})
+		requireStatus(t, resp, http.StatusCreated, body)
+
+		var normalized Client
+		if err := json.Unmarshal(body, &normalized); err != nil {
+			t.Fatalf("decode create response: %v", err)
+		}
+		if normalized.Email != canonicalEmail {
+			t.Errorf("created email = %q, want %q", normalized.Email, canonicalEmail)
+		}
+
+		resp, body = doJSONRequest(t, client, http.MethodPost, server.URL+"/clients", clientInput{
+			Name:       "Case Duplicate",
+			Email:      strings.ToUpper(canonicalEmail),
+			Role:       "Viewer",
+			Status:     "Active",
+			Registered: time.Now().UnixMilli(),
+		})
+		requireStatus(t, resp, http.StatusConflict, body)
+
+		if count := countClientsByEmails(t, pool, canonicalEmail); count != 1 {
+			t.Errorf("database contains %d normalized clients, want 1", count)
 		}
 	})
 

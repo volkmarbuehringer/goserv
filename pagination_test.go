@@ -23,6 +23,18 @@ func TestParsePagination(t *testing.T) {
 		{name: "negative page size clamps to one", query: "?page_size=-5", wantPage: 1, wantSize: 1},
 		{name: "non numeric page size defaults", query: "?page_size=abc", wantPage: 1, wantSize: defaultPageSize},
 		{name: "page size above maximum clamps", query: "?page_size=101", wantPage: 1, wantSize: maxPageSize},
+		{
+			name:     "overflowing positive page size clamps to maximum",
+			query:    "?page_size=999999999999999999999999999",
+			wantPage: 1,
+			wantSize: maxPageSize,
+		},
+		{
+			name:     "overflowing negative page size clamps to one",
+			query:    "?page_size=-999999999999999999999999999",
+			wantPage: 1,
+			wantSize: 1,
+		},
 	}
 
 	for _, tt := range tests {
