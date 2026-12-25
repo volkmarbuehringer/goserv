@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "pgx-postgres": {
+      "commit": "ba920e270e539c84373d05bef7fd93ce500bb0a7",
+      "computedHash": "c11a670d45737884caabb54cb370e1f602e7f5ce5d897a5b7b697b4cb017f621",
+      "skillPath": ".ai-config/skills/database/pgx-postgres/SKILL.md",
+      "source": "JNZader-Vault/project-starter-framework",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

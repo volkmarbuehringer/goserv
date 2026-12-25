@@ -1,0 +1,5 @@
+/goserv
+/bin/
+.env
+.env.*
+!.env.example
